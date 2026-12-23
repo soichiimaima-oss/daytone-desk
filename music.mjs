@@ -72,7 +72,7 @@ async function fetchDetails(record) {
 }
 function displayPlayback(playing=false) {
   $("musicCard").classList.toggle("is-playing",playing);
-  $("recordTransport").textContent=playing?"一時停止":"再生";
+  $("recordTransport").textContent=playing?"一時停止":current?.provider==="amazon"?"試聴":"再生";
   $("recordLink").setAttribute("aria-label",!current?"曲を選ぶ":playing?"一時停止":"デスクで再生");
 }
 function stopPlayer() {
@@ -92,10 +92,13 @@ function choose(link,title="",cover="") {
   const record={...parsed,title:knownTitle,cover:thumbnail(parsed.video)||coverURL(cover)||coverURL(saved?.cover)};
   current=record;
   $("musicURL").value=record.link;
+  const amazon=record.provider==="amazon";
+  $("musicTitle").textContent=amazon?"Amazon Music":"YouTube Music";
+  $("openApp").hidden=!amazon;if(amazon)$("openApp").href=record.link;else $("openApp").removeAttribute("href");
   displayPlayback();$("recordTransport").hidden=false;
-  setCaption(record.title||(parsed.video?"選択した曲":"選択したプレイリスト"));
+  setCaption(record.title||(amazon?"選択した"+record.kind:parsed.video?"選択した曲":"選択したプレイリスト"));
   showCover(record.cover);remember(record.link,record.title,record.cover);
-  if(!record.title||!record.cover)fetchDetails(record);
+  if(!amazon&&(!record.title||!record.cover))fetchDetails(record);
   message("");return true;
 }
 function syncTrack(target,record){
@@ -117,6 +120,14 @@ async function playOnDesk(){
   if($("musicPanel").open)$("musicPanel").close();
   $("deskPlayer").hidden=false;
   $("stopDeskPlayer").focus({preventScroll:true});
+  $("playerName").textContent=record.provider==="amazon"?"Amazon Music（試聴）":"YouTube";
+  if(record.provider==="amazon"){
+    const frame=document.createElement("iframe");
+    frame.title="Amazon Music 試聴プレーヤー";frame.className="amazon-frame";frame.allow="autoplay; encrypted-media";
+    frame.referrerPolicy="strict-origin-when-cross-origin";frame.src=record.embed;
+    $("frameSlot").replaceChildren(frame);
+    $("playerNotice").textContent="ここでは試聴です。全曲は「アプリで聴く」から。";return;
+  }
   const url=new URL(record.embed);
   for(const [k,v] of Object.entries({enablejsapi:"1",playsinline:"1",origin:location.origin,controls:"1",autoplay:"1"}))url.searchParams.set(k,v);
   const frame=document.createElement("iframe");
@@ -161,6 +172,7 @@ function openPicker(){
 function togglePlayback(){
   if(!current||playbackFailed){openPicker();return}
   if($("deskPlayer").hidden){playOnDesk();return}
+  if(current.provider==="amazon"){stopPlayer();return}
   if(!ready){$("playerNotice").textContent="小窓の再生ボタンを使えます。";return}
   const state=player.getPlayerState();
   if(state===window.YT.PlayerState.PLAYING || state===window.YT.PlayerState.BUFFERING)player.pauseVideo();

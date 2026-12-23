@@ -355,3 +355,13 @@ main > .music-card { border-radius: 15px; }
 }
 /* 天気の地域名が長くても、画面の幅からはみ出さない */
 #weather { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+
+/* 自分用の追加：取り込み・Amazon Music */
+#import { padding: 2px 8px; font-size: .78rem; }
+#importText { width: 100%; font: inherit; font-size: 16px; }
+#openApp { flex: none; color: #d6edf2; font-size: .8rem; white-space: nowrap; }
+[data-theme="glass"] #openApp { color: #e6eae2; }
+[data-privacy="on"] #openApp { display: none; }
+#deskPlayer #frameSlot iframe.amazon-frame { height: 300px; aspect-ratio: auto; border: 0; border-radius: 8px; }
+@media (max-width: 800px) { #openApp .long { display: none; } }
+@media (max-width: 639px) { .record-bar .levels { display: none; } .record-bar #musicTitle { white-space: nowrap; } }

@@ -4,6 +4,7 @@ import {loadGoogle} from "./google.mjs";
 
 const $=id=>document.getElementById(id);
 const message=text=>{ $("musicStatus").textContent=text; };
+const amazonHome="https://music.amazon.co.jp/";
 const playlistScope="https://www.googleapis.com/auth/youtube.readonly";
 let ready=false, playbackFailed=false;
 let current, player, generation=0, apiPromise, authGeneration=0;
@@ -72,8 +73,8 @@ async function fetchDetails(record) {
 }
 function displayPlayback(playing=false) {
   $("musicCard").classList.toggle("is-playing",playing);
-  $("recordTransport").textContent=playing?"一時停止":current?.provider==="amazon"?"試聴":"再生";
-  $("recordLink").setAttribute("aria-label",!current?"曲を選ぶ":playing?"一時停止":"デスクで再生");
+  $("recordTransport").textContent=playing?"一時停止":"再生";
+  $("recordLink").setAttribute("aria-label",!current||current.provider==="amazon"?"Amazon Musicを開く":playing?"一時停止":"デスクで再生");
 }
 function stopPlayer() {
   generation++;ready=false;playbackFailed=false;
@@ -94,8 +95,8 @@ function choose(link,title="",cover="") {
   $("musicURL").value=record.link;
   const amazon=record.provider==="amazon";
   $("musicTitle").textContent=amazon?"Amazon Music":"YouTube Music";
-  $("openApp").hidden=!amazon;if(amazon)$("openApp").href=record.link;else $("openApp").removeAttribute("href");
-  displayPlayback();$("recordTransport").hidden=false;
+  $("openApp").hidden=!amazon;$("openApp").href=amazon?record.link:amazonHome;
+  displayPlayback();$("recordTransport").hidden=amazon;
   setCaption(record.title||(amazon?"選択した"+record.kind:parsed.video?"選択した曲":"選択したプレイリスト"));
   showCover(record.cover);remember(record.link,record.title,record.cover);
   if(!amazon&&(!record.title||!record.cover))fetchDetails(record);
@@ -120,14 +121,7 @@ async function playOnDesk(){
   if($("musicPanel").open)$("musicPanel").close();
   $("deskPlayer").hidden=false;
   $("stopDeskPlayer").focus({preventScroll:true});
-  $("playerName").textContent=record.provider==="amazon"?"Amazon Music（試聴）":"YouTube";
-  if(record.provider==="amazon"){
-    const frame=document.createElement("iframe");
-    frame.title="Amazon Music 試聴プレーヤー";frame.className="amazon-frame";frame.allow="autoplay; encrypted-media";
-    frame.referrerPolicy="strict-origin-when-cross-origin";frame.src=record.embed;
-    $("frameSlot").replaceChildren(frame);
-    $("playerNotice").textContent="ここでは試聴です。全曲は「アプリで聴く」から。";return;
-  }
+  $("playerName").textContent="YouTube";
   const url=new URL(record.embed);
   for(const [k,v] of Object.entries({enablejsapi:"1",playsinline:"1",origin:location.origin,controls:"1",autoplay:"1"}))url.searchParams.set(k,v);
   const frame=document.createElement("iframe");
@@ -167,20 +161,32 @@ function openPicker(){
   if(!$("deskPlayer").hidden)stopPlayer();
   message("");
   $("musicURL").value=current?.link||history[0]?.link||"";
+  $("musicReset").hidden=!current;
   $("musicPanel").showModal();
 }
 function togglePlayback(){
-  if(!current||playbackFailed){openPicker();return}
+  if(!current||current.provider==="amazon"){$("openApp").click();return}
+  if(playbackFailed){openPicker();return}
   if($("deskPlayer").hidden){playOnDesk();return}
-  if(current.provider==="amazon"){stopPlayer();return}
   if(!ready){$("playerNotice").textContent="小窓の再生ボタンを使えます。";return}
   const state=player.getPlayerState();
   if(state===window.YT.PlayerState.PLAYING || state===window.YT.PlayerState.BUFFERING)player.pauseVideo();
   else player.playVideo();
 }
 function selectAndPlay(link,title,cover){
-  if(choose(link,title,cover))playOnDesk();
+  if(!choose(link,title,cover))return;
+  try{localStorage.removeItem("desk-music-home")}catch{}
+  if(current.provider==="amazon")$("musicPanel").close();else playOnDesk();
 }
+// 登録を外し、Amazon Musicを開くだけの状態に戻す（最近使ったリンクは残す）
+function resetMusic(){
+  stopPlayer();current=undefined;
+  try{localStorage.setItem("desk-music-home","1")}catch{}
+  $("musicTitle").textContent="Amazon Music";setCaption("「開く」を押すだけ");showCover("");
+  $("openApp").href=amazonHome;$("openApp").hidden=false;$("recordTransport").hidden=true;
+  displayPlayback();$("musicPanel").close();
+}
+$("musicReset").onclick=resetMusic;
 $("musicToggle").onclick=openPicker;
 $("musicClose").onclick=()=>$("musicPanel").close();
 $("recordLink").onclick=togglePlayback;
@@ -190,7 +196,8 @@ $("stopDeskPlayer").onclick=()=>{stopPlayer();$("recordLink").focus({preventScro
 $("musicForm").onsubmit=e=>{e.preventDefault();selectAndPlay($("musicURL").value)};
 $("musicRecent").onchange=e=>{const t=history.find(x=>x.link===e.target.value);if(t)selectAndPlay(t.link,t.title===t.link?"":t.title,t.cover)};
 document.addEventListener("deskprivacy",()=>{stopPlayer();if($("musicPanel").open)$("musicPanel").close()});
-if(history.length)choose(history[0].link);
+if(history.length&&localStorage.getItem("desk-music-home")!=="1")choose(history[0].link);
+else displayPlayback();
 $("musicClient").value=localStorage.getItem("desk-music-client")||localStorage.getItem("desk-client")||"";
 if(!ownerSetup){
   $("musicClient").closest("label").hidden=true;

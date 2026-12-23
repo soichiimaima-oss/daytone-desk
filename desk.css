@@ -359,9 +359,16 @@ main > .music-card { border-radius: 15px; }
 /* 自分用の追加：取り込み・Amazon Music */
 #import { padding: 2px 8px; font-size: .78rem; }
 #importText { width: 100%; font: inherit; font-size: 16px; }
-#openApp { flex: none; color: #d6edf2; font-size: .8rem; white-space: nowrap; }
-[data-theme="glass"] #openApp { color: #e6eae2; }
+#openApp { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 22px; background: #c9ecf4; color: #16262b; font-size: .9rem; text-decoration: none; white-space: nowrap; }
+#openApp[hidden] { display: none; }
 [data-privacy="on"] #openApp { display: none; }
-#deskPlayer #frameSlot iframe.amazon-frame { height: 300px; aspect-ratio: auto; border: 0; border-radius: 8px; }
-@media (max-width: 800px) { #openApp .long { display: none; } }
 @media (max-width: 639px) { .record-bar .levels { display: none; } .record-bar #musicTitle { white-space: nowrap; } }
+
+/* 自分用の追加：タイマーの時間選択と一時停止 */
+.quick-row { display: flex; align-items: center; gap: 7px; margin-top: 7px; pointer-events: auto; }
+.dial .quick-row #quickFocus { margin-top: 0; }
+.quick-row :is(#lessFocus,#moreFocus) { width: 34px; height: 34px; min-height: 34px; padding: 0; border-radius: 50%; border: 1px solid #cedde666; background: #151d21c9; color: #edf2f5; font-size: 1.05rem; line-height: 1; }
+.quick-row button:disabled { opacity: .4; }
+#pauseFocus { display: none; pointer-events: auto; border-radius: 20px; background: #c7ecf4; color: #12262c; margin-top: 7px; padding: 5px 18px; min-height: 34px; font-size: .8rem; font-weight: 650; }
+[data-focusing] #pauseFocus { display: inline-block; }
+[data-paused] #focusDigits { opacity: .6; }

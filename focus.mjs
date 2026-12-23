@@ -1,5 +1,5 @@
 import {day} from "./model.mjs";
-import {deadline, todayRecord} from "./focus-model.mjs";
+import {deadline, todayRecord, savedMinutes, saveMinutes, stepMinutes, validMinutes, isOver, timeLeft, pause, resume, sessionRecord} from "./focus-model.mjs";
 
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
@@ -55,47 +55,81 @@ function updateSchedule() {
   const available = Number(dial.dataset.nextTarget) > Date.now();
   $("untilNext").disabled = !available;
   $("untilNext").textContent = (dial.dataset.nextLabel || "次の予定まで") + (available ? "" : "（予定なし）");
-  if (!available && $("focusChoice").value === "next") $("focusChoice").value = "25";
+  if (!available && $("focusChoice").value === "next") { $("focusChoice").value = "minutes"; showChoice(); }
   updateRecap();
 }
-$("focusChoice").onchange = e => {
-  $("timeWrap").hidden = e.target.value !== "time";
-  $("focusTime").required = !$("timeWrap").hidden;
-};
+function showChoice() {
+  const choice = $("focusChoice").value;
+  $("timeWrap").hidden = choice !== "time";
+  $("focusTime").required = choice === "time";
+  $("minutesWrap").hidden = choice !== "minutes";
+  $("focusMinutes").disabled = choice !== "minutes";
+}
+$("focusChoice").onchange = showChoice;
+function showMinutes() {
+  const n = savedMinutes();
+  $("quickFocus").textContent = n+"分集中する";
+  $("focusMinutes").value = n;
+  $("lessFocus").disabled = n <= 5;
+  $("moreFocus").disabled = n >= 180;
+  document.dispatchEvent(new Event("deskminutes"));
+}
+function setMinutes(n) {
+  try { saveMinutes(n); } catch { reportFailure(); }
+  showMinutes();
+}
+$("lessFocus").onclick = () => setMinutes(stepMinutes(savedMinutes(),-1));
+$("moreFocus").onclick = () => setMinutes(stepMinutes(savedMinutes(),1));
 function showTimer(active) {
   root.toggleAttribute("data-focusing",Boolean(active));
   $("focusForm").hidden = Boolean(active);
   if(active)$("focusSettings").open=false;
   $("activeFocus").hidden = !active;
   $("activeTitle").textContent = active?.title || "";
-  const remaining = active ? Math.max(0,Math.ceil((active.end-Date.now())/1000)) : 0;
-  $("focusDigits").textContent = active ? Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0") : "25:00";
-  if (active) dial.dataset.focusMarks = Math.min(60,Math.ceil(remaining*60000/(active.end-active.start)));
+  const paused = Boolean(active?.pausedAt);
+  root.toggleAttribute("data-paused",paused);
+  $("focusLabel").textContent = paused ? "一時停止中" : "集中タイマー";
+  $("pauseFocus").textContent = paused ? "再開" : "一時停止";
+  const remaining = active ? Math.ceil(timeLeft(active,Date.now())/1000) : 0;
+  $("focusDigits").textContent = active ? Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0") : savedMinutes()+":00";
+  if (active) dial.dataset.focusMarks = Math.min(60,Math.ceil(remaining*60000/(active.total ?? active.end-active.start)));
   else delete dial.dataset.focusMarks;
   dial.dispatchEvent(new Event("countdownchange"));
 }
 const exclusive = fn => navigator.locks ? navigator.locks.request("desk-focus",fn) : Promise.resolve().then(fn);
 function archive(active,end) {
-  localStorage.setItem(historyPrefix+active.id,JSON.stringify({start:active.start,end:Math.min(active.end,Math.max(active.start,end))}));
+  localStorage.setItem(historyPrefix+active.id,JSON.stringify(sessionRecord(active,end)));
   localStorage.removeItem(activeKey);
 }
 function reportFailure() { $("focusNotice").textContent = "端末に記録できませんでした。ブラウザの保存設定を確認してください。"; }
-async function start(title,choice,time) {
+async function start(title,choice,time,minutes) {
   try {
     await exclusive(() => {
       const now = Date.now(), previous = read(activeKey);
-      if (previous && previous.end > now) {
-        $("focusNotice").textContent = "進行中の集中タイマーがあります。"; showTimer(previous); return;
+      if (previous && !isOver(previous,now)) {
+        $("focusNotice").textContent = previous.pausedAt ? "一時停止中のタイマーがあります。再開するか、終了してください。" : "進行中の集中タイマーがあります。"; showTimer(previous); return;
       }
       if (previous) archive(previous,previous.end);
-      const end = deadline(choice,now,Number(dial.dataset.nextTarget),time);
-      if (!end) { $("focusNotice").textContent = "これからの終了時刻を選んでください。"; return; }
-      const active = {id:crypto.randomUUID(),title:title.trim()||"集中時間",start:now,end};
+      const end = deadline(choice,now,Number(dial.dataset.nextTarget),time,minutes);
+      if (!end) { $("focusNotice").textContent = choice === "minutes" ? "1〜180分で入力してください。" : "これからの終了時刻を選んでください。"; return; }
+      const active = {id:crypto.randomUUID(),title:title.trim()||"集中時間",start:now,end,total:end-now};
       localStorage.setItem(activeKey,JSON.stringify(active));
       $("focusNotice").textContent = ""; showTimer(active); updateRecap();
     });
   } catch { reportFailure(); }
 }
+async function togglePause() {
+  try {
+    await exclusive(() => {
+      const now = Date.now(), active = read(activeKey);
+      if (!active || isOver(active,now)) return;
+      const next = active.pausedAt ? resume(active,now) : pause(active,now);
+      localStorage.setItem(activeKey,JSON.stringify(next));
+      $("focusNotice").textContent = ""; showTimer(next);
+    });
+  } catch { reportFailure(); }
+}
+$("pauseFocus").onclick = togglePause;
 let ending = false;
 async function finish(id,automatic) {
   if (ending) return;
@@ -103,7 +137,7 @@ async function finish(id,automatic) {
   try {
     await exclusive(() => {
       const active = read(activeKey);
-      if (active?.id === id && (!automatic || active.end <= Date.now())) {
+      if (active?.id === id && (!automatic || isOver(active,Date.now()))) {
         archive(active,Date.now());
         $("focusNotice").textContent = "集中時間を記録しました。";
         $("focusTitle").value = "";
@@ -114,25 +148,31 @@ async function finish(id,automatic) {
 }
 function tick() {
   const active = read(activeKey);
-  if (active && active.end <= Date.now()) { finish(active.id,true); return; }
+  if (active && isOver(active,Date.now())) { finish(active.id,true); return; }
   showTimer(active);
 }
-$("quickFocus").onclick = () => start($("focusTitle").value,"25","");
+$("quickFocus").onclick = () => start($("focusTitle").value,"minutes","",savedMinutes());
 $("adjustFocus").onclick = () => {
   const details=$("focusSettings");
   details.open=true;
   $("focusTitle").focus();
 };
-$("focusForm").onsubmit = e => { e.preventDefault(); start($("focusTitle").value,$("focusChoice").value,$("focusTime").value); };
+$("focusForm").onsubmit = e => { 
+  e.preventDefault();
+  const choice = $("focusChoice").value, minutes = Number($("focusMinutes").value);
+  if (choice === "minutes" && validMinutes(minutes)) setMinutes(minutes);
+  start($("focusTitle").value,choice,$("focusTime").value,minutes);
+};
 $("finishFocus").onclick = () => {const active = read(activeKey); if(active) finish(active.id,false);};
-document.addEventListener("desktaskfocus",e => start(e.detail,"25",""));
+document.addEventListener("desktaskfocus",e => start(e.detail,"minutes","",savedMinutes()));
 document.addEventListener("deskschedule",updateSchedule);
 document.addEventListener("visibilitychange",() => { if(!document.hidden){ tick(); updateSchedule(); } });
 window.addEventListener("pageshow",() => {tick(); updateSchedule();});
 window.addEventListener("storage",e => {
+  if (!e.key || e.key === "desk-focus-minutes") showMinutes();
   if (!e.key || e.key === activeKey || e.key.startsWith(historyPrefix)) { tick(); updateRecap(); }
 });
-updateSchedule(); tick();
+showMinutes(); showChoice(); updateSchedule(); tick();
 setInterval(() => { if(!document.hidden)tick(); },1000);
 
 $("saveRecap").onclick = async () => {

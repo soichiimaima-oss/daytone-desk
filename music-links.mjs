@@ -3,7 +3,7 @@ const videoPattern = /^[\w-]{11}$/;
 const listPattern = /^[\w-]{2,160}$/;
 const amazonHosts = new Set(["music.amazon.co.jp","music.amazon.com"]);
 const amazonKinds = {albums:"アルバム",tracks:"曲",playlists:"プレイリスト","user-playlists":"プレイリスト"};
-// Amazon Music の公式埋め込みは試聴（プレビュー）再生。全曲はアプリで開く。
+// Amazon Music はデスク内では再生せず、共有リンク先を直接開く。
 function parseAmazon(url) {
   const [, kind, id] = url.pathname.match(/^\/([a-z-]+)\/([\w-]{8,80})\/?$/) || [];
   if (!amazonKinds[kind]) throw Error("Amazon Musicの曲・アルバム・プレイリストの共有リンクを貼り付けてください。");
